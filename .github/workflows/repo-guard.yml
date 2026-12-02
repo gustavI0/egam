@@ -1,0 +1,34 @@
+name: Repo guard
+
+# Fails when a file that can run code as soon as a folder is opened in an
+# editor gets committed (tasks.json with runOn: folderOpen, dev containers,
+# a "font" or image that is really a script).
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Block editor auto-run files and disguised scripts
+        run: |
+          set -u
+          fail=0
+          for f in .vscode .cursor .devcontainer .devcontainer.json; do
+            if git ls-files --error-unmatch "$f" >/dev/null 2>&1 || [ -n "$(git ls-files "$f")" ]; then
+              echo "::error::$f must not be versioned (runs code when the folder is opened)"; fail=1
+            fi
+          done
+          # Binary-looking assets that are plain text containing JavaScript/shell.
+          while IFS= read -r f; do
+            if file -b "$f" | grep -qi 'text' && grep -q -E 'require\(|child_process|curl |eval\(' "$f"; then
+              echo "::error::$f has a binary asset extension but contains script code"; fail=1
+            fi
+          done < <(git ls-files | grep -E '\.(woff2?|ttf|otf|eot|png|jpe?g|gif|webp|ico|pdf)$' | grep -v '^web/libraries/')
+          exit $fail
